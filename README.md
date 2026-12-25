@@ -203,3 +203,7 @@ gradlew.bat assembleDebug
 - **新增品牌启动页**：`Theme.PhotoListXW.Launch` 系统启动主题（Android 12+ SplashScreen API 与 Android 10~11 渐变窗口背景双适配）+ `SplashScreen.kt` Compose 启动页（靛蓝紫渐变、柔光光斑、照片卡片 Logo 弹性入场、标题淡入、进度条动画），约 1.4 秒后淡出进入首页
 - 新增品牌 Logo 矢量资源 `ic_splash_logo.xml`、启动窗口背景 `splash_window_background.xml` 与 `splash_*` 品牌色
 - 实测 Android 17 模拟器：冷启动品牌启动页渲染正常、无崩溃，动画结束后自动进入照片页
+
+### v1.7
+- **优化大图页按钮布局**：底部原来的四个横向胶囊按钮在窄屏上会挤压换行（「删除」被挤成竖排），改为通栏玻璃胶囊操作栏内四等分（图标在上、文字在下），收藏 / 存相册 / 详情 / 删除 间距均匀且不换行，删除按钮使用珊瑚红强调色
+- 顶部栏改为 Box 三层对齐：返回居左、拍摄时间居中（限制最大宽度并单行省略，避免与两侧按钮重叠）、序号居右

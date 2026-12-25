@@ -1946,48 +1946,67 @@ private fun PhotoViewer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(190.dp)
                     .align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             )
 
-            // 顶部：返回 + 时间 + 序号
-            Row(
+            // 顶部：返回（左）+ 拍摄时间（居中）+ 序号/更多（右），居中文本限制最大宽度避免与两侧按钮重叠
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OverlayAction(iconRes = R.drawable.ic_arrow_back, text = "返回", onClick = onClose)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = formatPhotoTime(store.photoDate(currentName)),
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-                Spacer(Modifier.weight(1f))
-                OverlayAction(iconRes = R.drawable.ic_more_vert, text = "${safeIndex + 1}/${names.size}", onClick = { showInfo = true })
-            }
-
-            // 底部：收藏 + 保存 + 详情 + 删除
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 OverlayAction(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    iconRes = R.drawable.ic_arrow_back,
+                    text = "返回",
+                    onClick = onClose
+                )
+                Text(
+                    text = formatPhotoTime(store.photoDate(currentName)),
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 96.dp)
+                )
+                OverlayAction(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    iconRes = R.drawable.ic_more_vert,
+                    text = "${safeIndex + 1}/${names.size}",
+                    onClick = { showInfo = true }
+                )
+            }
+
+            // 底部操作栏：玻璃胶囊内四等分（图标在上、文字在下），窄屏下不再挤压换行
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 18.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xCC15171D))
+                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ViewerBarAction(
+                    modifier = Modifier.weight(1f),
                     iconRes = if (isFavorite) R.drawable.ic_favorite_fill else R.drawable.ic_favorite_border,
                     text = if (isFavorite) "已收藏" else "收藏",
                     tint = if (isFavorite) Color(0xFFFF5A76) else Color.White,
                     onClick = { onToggleFavorite(currentName) }
                 )
-                OverlayAction(
+                ViewerBarAction(
+                    modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_download,
                     text = "存相册",
                     onClick = {
@@ -2001,14 +2020,17 @@ private fun PhotoViewer(
                         }
                     }
                 )
-                OverlayAction(
+                ViewerBarAction(
+                    modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_more_vert,
                     text = "详情",
                     onClick = { showInfo = true }
                 )
-                OverlayAction(
+                ViewerBarAction(
+                    modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_delete,
                     text = "删除",
+                    tint = Color(0xFFFF6B81),
                     onClick = { confirmDelete = true }
                 )
             }
@@ -2133,16 +2155,17 @@ private fun FullPhoto(store: PhotoStore, name: String) {
     }
 }
 
-/** 大图页底部的半透明胶囊按钮：图标 + 文字 */
+/** 大图页顶部的半透明胶囊按钮：图标 + 文字 */
 @Composable
 private fun OverlayAction(
     iconRes: Int,
     text: String,
+    modifier: Modifier = Modifier,
     tint: Color = Color.White,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(Color(0xB3000000))
             .border(0.8.dp, Color(0x33FFFFFF), RoundedCornerShape(50))
@@ -2157,7 +2180,42 @@ private fun OverlayAction(
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(4.dp))
-        Text(text = text, color = tint, fontSize = 13.sp)
+        Text(text = text, color = tint, fontSize = 13.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** 大图页底部操作栏的单个按钮：图标在上、文字在下，自适应等分宽度 */
+@Composable
+private fun ViewerBarAction(
+    iconRes: Int,
+    text: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = text,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = text,
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
