@@ -950,7 +950,7 @@ private fun LanShareDialog(
     val url = lanState.accessUrl
     val port = lanState.port
     val qrBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = url, key2 = running) {
-        value = if (running && url != null && !lanState.emulator) {
+        value = if (running && url != null) {
             withContext(Dispatchers.Default) { QrCode.toBitmap(url, 420)?.asImageBitmap() }
         } else {
             null
@@ -1085,7 +1085,7 @@ private fun LanShareDialog(
                     if (lanState.emulator) {
                         val effectivePort = if (port > 0) port else 8080
                         Text(
-                            text = "检测到模拟器，请先在电脑执行端口转发：",
+                            text = "检测到模拟器：上方显示的是模拟器 Wi-Fi IP；如需从电脑浏览器访问，请先执行端口转发：",
                             fontSize = 12.sp
                         )
                         Text(
@@ -1095,7 +1095,7 @@ private fun LanShareDialog(
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
-                            text = "电脑浏览器打开 ${url ?: "http://127.0.0.1:$effectivePort/"}",
+                            text = "然后电脑浏览器打开 http://127.0.0.1:$effectivePort/",
                             fontSize = 12.sp
                         )
                     } else {

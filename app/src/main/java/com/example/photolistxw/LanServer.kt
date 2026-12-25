@@ -2313,12 +2313,14 @@ fun getLocalIpAddress(): String? {
         var best: String? = null
         var bestScore = -1
         for (ni in interfaces) {
-            if (!ni.isUp || ni.isLoopback) continue
+            if (!ni.isUp || ni.isLoopback || ni.isPointToPoint) continue
             val name = ni.name.lowercase()
-            // 排除 VPN / 蜂窝 / 热点直连(p2p) 等非局域网网卡，避免把 10.x 隧道地址或 192.168.49.x 当成访问地址
+            // 排除 VPN / 蜂窝 / 热点直连(p2p) 等非局域网网卡，避免把隧道地址或 p2p 地址当成访问地址
             if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("rmnet") ||
                 name.startsWith("ccmni") || name.startsWith("p2p") || name.startsWith("dummy") ||
-                name.startsWith("v4-") || name.contains("clat") || name.startsWith("wg")
+                name.startsWith("v4-") || name.contains("clat") || name.startsWith("wg") ||
+                name.startsWith("ipsec") || name.startsWith("vti") || name.startsWith("sit") ||
+                name.startsWith("gre")
             ) continue
             val score = when {
                 name.startsWith("wlan") || name.startsWith("wifi") -> 3
@@ -2330,9 +2332,11 @@ fun getLocalIpAddress(): String? {
                 if (addr !is Inet4Address) continue
                 if (addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isMulticastAddress) continue
                 if (!addr.isSiteLocalAddress && score == 0) continue
-                if (score > bestScore) {
+                // 同类型网卡优先选局域网私有地址（192.168/10/172.16），再考虑其他地址
+                val total = score + if (addr.isSiteLocalAddress) 10 else 0
+                if (total > bestScore) {
                     best = addr.hostAddress
-                    bestScore = score
+                    bestScore = total
                 }
             }
         }

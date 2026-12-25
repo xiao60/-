@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -65,6 +66,7 @@ class LanShareService : Service() {
     @Volatile
     private var networkWatcherRunning = false
     private val networkWatchGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -129,7 +131,7 @@ class LanShareService : Service() {
                 val port = lan.start()
                 if (port > 0) {
                     val emu = isEmulatorDevice()
-                    val baseUrl = currentBaseUrl(emu, port)
+                    val baseUrl = currentBaseUrl(port)
                     val newState = _state.value.copy(
                         running = true,
                         baseUrl = baseUrl,
@@ -141,7 +143,7 @@ class LanShareService : Service() {
                     )
                     _state.value = newState
                     updateNotification(newState)
-                    startNetworkWatcher(emu, port)
+                    startNetworkWatcher(port)
                 } else {
                     activeServerRef = null
                     _state.value = _state.value.copy(
@@ -159,6 +161,7 @@ class LanShareService : Service() {
     private fun stopSharing() {
         networkWatcherRunning = false
         networkWatchGeneration.incrementAndGet()
+        unregisterNetworkCallback()
         val s = server
         server = null
         activeServerRef = null
@@ -170,33 +173,50 @@ class LanShareService : Service() {
         }
     }
 
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback
+        networkCallback = null
+        if (cb != null) {
+            try {
+                val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     /**
-     * 实时检测当前局域网访问地址：
-     * - 每 1.5 秒重新读取 Wi-Fi 网卡的 IPv4 地址（不再使用启动时写死的值）；
-     * - IP 变化（切换 Wi-Fi、热点、DHCP 重新分配）后立即刷新 StateFlow，二维码、弹窗地址与通知栏随之更新；
-     * - Wi-Fi 断开时 baseUrl 置空，界面提示「未获取到局域网 IP」，重新连上后自动恢复。
+     * 实时检测当前局域网访问地址（始终取自真实 Wi-Fi/局域网网卡 IPv4，不使用任何写死的地址）：
+     * - 注册 ConnectivityManager.NetworkCallback：Wi-Fi 连接、断开、切换、DHCP 重新分配 IP 时毫秒级触发刷新；
+     * - 同时每 1 秒轮询一次网卡地址作为兜底，任何 IP 变化都会立即刷新 StateFlow，弹窗地址、二维码与通知栏同步更新；
+     * - Wi-Fi 断开时地址回退到其他局域网网卡（如异常情况下），完全没有可用地址时置空并提示「未获取到局域网 IP」。
      */
-    private fun startNetworkWatcher(emulator: Boolean, port: Int) {
-        if (networkWatcherRunning) return
+    private fun startNetworkWatcher(port: Int) {
         networkWatcherRunning = true
         val generation = networkWatchGeneration.incrementAndGet()
+        unregisterNetworkCallback()
+        try {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) {
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = refreshLanUrl(port, generation)
+                    override fun onLost(network: Network) = refreshLanUrl(port, generation)
+                    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                        refreshLanUrl(port, generation)
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                        refreshLanUrl(port, generation)
+                }
+                cm.registerDefaultNetworkCallback(cb)
+                networkCallback = cb
+            }
+        } catch (_: Exception) {
+        }
         Thread(
             {
                 while (networkWatcherRunning && networkWatchGeneration.get() == generation) {
+                    refreshLanUrl(port, generation)
                     try {
-                        val running = _state.value.running
-                        if (running) {
-                            val latestUrl = currentBaseUrl(emulator, port)
-                            val current = _state.value
-                            if (current.baseUrl != latestUrl) {
-                                _state.update { it.copy(baseUrl = latestUrl) }
-                                updateNotification(_state.value)
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        Thread.sleep(1500)
+                        Thread.sleep(1000)
                     } catch (_: InterruptedException) {
                         break
                     }
@@ -206,9 +226,23 @@ class LanShareService : Service() {
         ).apply { isDaemon = true }.start()
     }
 
-    /** 计算当前可用的访问地址：模拟器固定 127.0.0.1，真机实时读取 Wi-Fi 网卡 IPv4，无网络时返回 null */
-    private fun currentBaseUrl(emulator: Boolean, port: Int): String? {
-        if (emulator) return "http://127.0.0.1:$port/"
+    /** 重新读取当前 Wi-Fi IP 并在变化时更新全部界面状态（任意线程调用均可） */
+    private fun refreshLanUrl(port: Int, generation: Int) {
+        if (generation != networkWatchGeneration.get() || !networkWatcherRunning) return
+        try {
+            val current = _state.value
+            if (!current.running) return
+            val latestUrl = currentBaseUrl(port)
+            if (current.baseUrl != latestUrl) {
+                _state.update { it.copy(baseUrl = latestUrl) }
+                updateNotification(_state.value)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 计算当前可用的访问地址：实时读取 Wi-Fi 网卡 IPv4（模拟器同样显示其真实 Wi-Fi IP），无网络时返回 null */
+    private fun currentBaseUrl(port: Int): String? {
         val ip = currentLanIp() ?: return null
         return "http://$ip:$port/"
     }
@@ -218,10 +252,11 @@ class LanShareService : Service() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm != null) {
             try {
-                val candidates = ArrayList<Network>()
+                val candidates = LinkedHashSet<Network>()
+                // 当前活动网络优先
                 cm.activeNetwork?.let { candidates.add(it) }
                 @Suppress("DEPRECATION")
-                candidates.addAll(cm.allNetworks)
+                cm.allNetworks?.let { candidates.addAll(it) }
                 for (n in candidates) {
                     val caps = cm.getNetworkCapabilities(n) ?: continue
                     if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||

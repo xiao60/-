@@ -69,7 +69,7 @@
 
 ### 10. 局域网共享与访问口令
 - 首页右上角 `⋮` →「同一 WiFi 访问照片」→ 开启共享，前台服务监听 `8080` 端口
-- **访问地址实时检测**：后台每 1.5 秒重新读取当前 Wi-Fi 网卡的 IPv4 地址（优先取 Wi-Fi 网络 LinkProperties，并排除 VPN / 蜂窝网卡），切换 Wi-Fi、热点或 DHCP 重新分配 IP 后，弹窗地址、二维码与常驻通知自动更新；Wi-Fi 断开时提示「未获取到局域网 IP」，重连后自动恢复
+- **访问地址实时检测（按 Wi-Fi IP，无写死）**：`LanShareService` 注册 `ConnectivityManager.NetworkCallback`（Wi-Fi 连接 / 断开 / 切换 / DHCP 重新分配 IP 立即触发刷新）+ 每 1 秒轮询网卡地址兜底，始终实时读取当前 Wi-Fi / 局域网网卡的 IPv4；真机与模拟器一视同仁，不再固定显示 `127.0.0.1`；IP 变化后弹窗地址、二维码与常驻通知同步更新；无可用网络时提示「未获取到局域网 IP，请检查 WiFi」，重连后自动恢复
 - **访问口令**：可开关的 6 位安全随机访问码，支持「换一个」；扫码链接自动携带 `?pin=` 直接登录
 - 口令校验采用常量时间比较 + SHA-256 派生 `HttpOnly` Cookie 会话（24 小时）
 - **防暴力尝试**：连续输错 8 次进入 30 秒冷却期，期间返回 429
@@ -77,7 +77,7 @@
 
 ### 11. 二维码扫码打开
 - 弹窗内用纯 Kotlin 实现的二维码生成器实时渲染访问地址二维码（无第三方依赖）
-- 扫码即开，无需手动输入 IP；模拟器环境自动隐藏二维码并提示 `adb forward`
+- 扫码即开，无需手动输入 IP；模拟器同样显示二维码与实时 IP，仅在需要从电脑浏览器访问时额外提示先执行 `adb forward tcp:8080 tcp:8080` 再访问 `http://127.0.0.1:8080/`
 
 ### 12. 前台服务 + 常驻通知
 - `LanShareService` 以前台服务方式保持后台运行，切到后台不会被系统杀进程断连
@@ -181,3 +181,9 @@ gradlew.bat assembleDebug
 - `ACCESS_LOCAL_NETWORK` 运行时权限仅 Android 17 (API 37)+ 申请；Android 16 及以下跳过该权限检查，避免无法开启共享
 - `POST_NOTIFICATIONS` 权限按 Android 13+ 判断；`startForeground()` 在 Android 14+ 使用 `specialUse` 类型，Android 10~13 回退两参重载
 - 在 Android 16（API 36）模拟器实测：安装启动、照片页渲染、开启共享（前台服务 `specialUse` + 常驻通知）、网页与 `/api/photos` 访问均正常；Android 17 模拟器回归通过
+
+### v1.4
+- **修复局域网访问地址写死 / 检测不准**：移除模拟器强制 `127.0.0.1` 的逻辑，`currentBaseUrl()` 统一实时读取当前 Wi-Fi 网卡 IPv4；`LanShareDialog` 在模拟器上同样显示真实 IP 与二维码
+- `LanShareService` 新增 `ConnectivityManager.NetworkCallback` 监听 Wi-Fi 连接 / 断开 / 切换 / IP 变化事件，立即刷新地址；轮询间隔缩短为 1 秒兜底；修复快速「关→开」共享时监测线程不启动的竞态（generation 计数 + 停止时注销 callback）
+- `getLocalIpAddress()` 跳过 `p2p` / `ipsec` / `vti` / `sit` / `gre` 及点对点网卡，并优先选择局域网私有地址（192.168 / 10 / 172.16）
+- 实测（Android 17 模拟器）：开启共享显示真实网卡 IP `http://10.0.2.15:8080/` 与二维码；开启飞行模式后 3 秒内变为「未获取到局域网 IP，请检查 WiFi」，关闭后自动恢复为实际 IP；`/api/photos` 返回 200
