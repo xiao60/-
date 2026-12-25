@@ -1370,15 +1370,16 @@ h1{margin:0;font-size:24px}
 .item.selected{outline:3px solid var(--accent);outline-offset:-3px}
 .badge-fav{position:absolute;left:7px;top:7px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.48);color:#ff5b73;font-size:13px;display:flex;align-items:center;justify-content:center}
 .badge-vid{position:absolute;right:7px;top:7px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.62);color:#fff;font-size:11px}
-.badge-alb{position:absolute;left:7px;bottom:7px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge-alb{position:absolute;left:7px;top:36px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .check{position:absolute;left:7px;top:7px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .item.selected .check{background:var(--accent);border-color:var(--accent)}
-.actions{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;padding:22px 6px 6px;background:linear-gradient(transparent,rgba(0,0,0,.68));opacity:0;transition:opacity .15s}
+.actions{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;padding:24px 7px 7px;background:linear-gradient(transparent,rgba(0,0,0,.72));opacity:1;transition:opacity .15s}
 .item:hover .actions,.item:focus-within .actions{opacity:1}
-@media (hover:none){.actions{opacity:1;background:linear-gradient(transparent,rgba(0,0,0,.52))}}
-.act{border:0;background:rgba(255,255,255,.22);color:#fff;font-size:12px;width:28px;height:28px;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.act:hover{background:rgba(255,255,255,.38)}
+@media (hover:none){.actions{opacity:1;background:linear-gradient(transparent,rgba(0,0,0,.6))}}
+.act{border:0;background:rgba(255,255,255,.24);color:#fff;font-size:12px;width:28px;height:28px;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.act:hover{background:rgba(255,255,255,.4)}
 .act.fav-on{color:#ff6b81;background:rgba(0,0,0,.5)}
+.act.del{width:auto;min-width:46px;padding:0 10px;border-radius:999px;background:rgba(232,74,95,.92);font-size:12px;font-weight:600;gap:3px}
 .act.del:hover{background:var(--danger)}
 .trash-list{display:flex;flex-direction:column;gap:8px}
 .trash-row{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);padding:12px 14px;border-radius:10px;flex-wrap:wrap}
@@ -1816,7 +1817,7 @@ h1{margin:0;font-size:24px}
         dlLink.addEventListener('click', function(e){ e.stopPropagation(); });
         left.appendChild(favBtn); left.appendChild(dlLink);
         var delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'act del';
-        delBtn.title = '移入回收站'; delBtn.textContent = '✕';
+        delBtn.title = '移入回收站（30 天内可恢复）'; delBtn.textContent = '删除';
         delBtn.addEventListener('click', function(e){ e.stopPropagation(); trashNames([item.name]); });
         actions.appendChild(left); actions.appendChild(delBtn);
         card.appendChild(actions);
@@ -1921,6 +1922,10 @@ h1{margin:0;font-size:24px}
 
   function trashNames(names){
     if (!names || !names.length) return;
+    var msg = names.length === 1
+      ? '将「' + names[0] + '」移入回收站？（30 天内可在回收站恢复）'
+      : '将选中的 ' + names.length + ' 项移入回收站？（30 天内可在回收站恢复）';
+    if (!confirm(msg)) return;
     var activeName = (lbIndex >= 0 && visible[lbIndex]) ? visible[lbIndex].name : null;
     fetch('/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ names: names }) })
       .then(function(r){ if (handleUnauthorized(r)) return null; return r.json(); })
