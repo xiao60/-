@@ -7,4 +7,11 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- 启动页品牌色：靛蓝紫渐变 -->
+    <color name="splash_start">#FF3D49E0</color>
+    <color name="splash_mid">#FF5663FF</color>
+    <color name="splash_end">#FF6A78FF</color>
+    <color name="splash_teal">#FF0E9F9A</color>
+    <color name="splash_coral">#FFF2764B</color>
 </resources>

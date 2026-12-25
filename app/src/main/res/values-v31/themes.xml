@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Android 12+ 使用系统 SplashScreen API：品牌靛蓝底色 + 叠放照片卡片 Logo，随后无缝衔接 Compose 启动页 -->
+    <style name="Theme.PhotoListXW.Launch" parent="Theme.PhotoListXW">
+        <item name="android:windowBackground">@drawable/splash_window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_start</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
+        <item name="android:windowSplashScreenAnimationDuration">300</item>
+    </style>
+</resources>

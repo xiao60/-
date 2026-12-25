@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 以下启动窗口背景：品牌靛蓝渐变 + 居中 Logo（Android 12+ 由 windowSplashScreen* 属性接管） -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="@color/splash_mid"
+                android:endColor="@color/splash_end"
+                android:startColor="@color/splash_start"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item
+        android:width="132dp"
+        android:height="132dp"
+        android:drawable="@drawable/ic_splash_logo"
+        android:gravity="center" />
+</layer-list>

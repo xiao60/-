@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photo-ListXW 启动页品牌标识：叠放的照片卡片（后层半透明 + 前层白色），卡片内是太阳与山峦 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 后层照片卡片 -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M34,28 h36 a10,10 0 0 1 10,10 v34 a10,10 0 0 1 -10,10 h-36 a10,10 0 0 1 -10,-10 v-34 a10,10 0 0 1 10,-10 z" />
+
+    <!-- 前层照片卡片 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,36 h40 a10,10 0 0 1 10,10 v32 a10,10 0 0 1 -10,10 h-40 a10,10 0 0 1 -10,-10 v-32 a10,10 0 0 1 10,-10 z" />
+
+    <!-- 太阳 -->
+    <path
+        android:fillColor="#FFF2764B"
+        android:pathData="M67,49 A5,5 0 1,0 77,49 A5,5 0 1,0 67,49 Z" />
+
+    <!-- 远山 -->
+    <path
+        android:fillColor="#FF8E99FF"
+        android:pathData="M35,83 L52,58 L63,71 L70,63 L85,80 L85,83 Z" />
+
+    <!-- 近山 -->
+    <path
+        android:fillColor="#FF4F5DFF"
+        android:pathData="M35,83 L46,70 L55,78 L62,70 L78,83 Z" />
+</vector>

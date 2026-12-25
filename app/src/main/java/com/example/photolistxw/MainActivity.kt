@@ -16,8 +16,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,7 +135,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PhotoListXWTheme {
-                PhotoListXWApp()
+                // 首页直接显示品牌启动页，后台同时预加载相册数据；淡出后进入主界面（旋转屏幕等重建不重复播放）
+                var showSplash by rememberSaveable { mutableStateOf(savedInstanceState == null) }
+                Box(Modifier.fillMaxSize()) {
+                    PhotoListXWApp()
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        enter = fadeIn(animationSpec = tween(220)),
+                        exit = fadeOut(animationSpec = tween(420)),
+                    ) {
+                        BrandSplashScreen(onFinish = { showSplash = false })
+                    }
+                }
             }
         }
     }

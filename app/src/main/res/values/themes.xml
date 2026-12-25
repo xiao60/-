@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.PhotoListXW" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- 应用主主题：窗口底色使用品牌靛蓝，避免冷启动瞬间白屏闪烁 -->
+    <style name="Theme.PhotoListXW" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_start</item>
+    </style>
+
+    <!-- 启动主题（Android 12 以下）：直接显示品牌渐变 + Logo 窗口背景，随后无缝衔接 Compose 启动页 -->
+    <style name="Theme.PhotoListXW.Launch" parent="Theme.PhotoListXW">
+        <item name="android:windowBackground">@drawable/splash_window_background</item>
+    </style>
 </resources>

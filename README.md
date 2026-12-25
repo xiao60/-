@@ -96,6 +96,12 @@
 - 图集封面 18dp 圆角 + 数量胶囊角标；空状态品牌插画 + 胶囊按钮
 - 全部弹窗统一 26dp 圆角；局域网弹窗状态胶囊 + 二维码卡片 + 胶囊操作按钮；大图页渐变遮罩
 
+### 15. 品牌启动页（Splash）
+- **系统启动阶段**：`Theme.PhotoListXW.Launch` 接管冷启动——Android 12+ 通过 `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon` 显示品牌靛蓝底色 + 叠放照片卡片 Logo；Android 10~11 使用 `splash_window_background` 渐变 + Logo 窗口背景，避免白屏闪烁
+- **Compose 启动页**（`SplashScreen.kt`）：品牌靛蓝紫渐变背景 + 柔光光斑装饰，玻璃质感圆角 Logo 弹性缩放入场，「Photo-ListXW」标题与「本地相册 · 局域网共享」副标题淡入上移，底部进度条与「正在加载相册…」提示
+- 启动页展示期间主界面已在后台同步加载相册数据，约 1.4 秒后淡出无缝进入首页；旋转屏幕或页面重建不重复播放
+- 启动页期间状态栏自动切换为浅色图标，退出后恢复
+
 ---
 
 ## 技术架构
@@ -109,6 +115,7 @@ app/src/main/java/com/example/photolistxw/
 │                          回收站/相册/查重接口、PIN 鉴权防爆破、ZIP 流式打包
 ├── LanShareService.kt     前台服务（specialUse）与全局状态流 StateFlow
 ├── QrCode.kt              纯 Kotlin 二维码生成器（无第三方依赖）
+├── SplashScreen.kt        品牌启动页：渐变背景、Logo 弹入、标题淡入与进度条动画
 └── ui/theme/              Color.kt / Theme.kt / Type.kt：品牌配色、圆角体系、排版
 ```
 
@@ -191,3 +198,8 @@ gradlew.bat assembleDebug
 ### v1.5
 - **网页端删除入口更明显**：缩略图卡片底部操作栏改为常驻显示（不再仅鼠标悬停才出现），原隐藏的 `✕` 图标改为醒目的红色「删除」文字按钮；相册标签位置调整避免被操作栏遮挡
 - 单张删除、多选批量删除与大图页「移入回收站」统一增加二次确认提示，说明 30 天内可在回收站恢复，避免网页端误删
+
+### v1.6
+- **新增品牌启动页**：`Theme.PhotoListXW.Launch` 系统启动主题（Android 12+ SplashScreen API 与 Android 10~11 渐变窗口背景双适配）+ `SplashScreen.kt` Compose 启动页（靛蓝紫渐变、柔光光斑、照片卡片 Logo 弹性入场、标题淡入、进度条动画），约 1.4 秒后淡出进入首页
+- 新增品牌 Logo 矢量资源 `ic_splash_logo.xml`、启动窗口背景 `splash_window_background.xml` 与 `splash_*` 品牌色
+- 实测 Android 17 模拟器：冷启动品牌启动页渲染正常、无崩溃，动画结束后自动进入照片页
