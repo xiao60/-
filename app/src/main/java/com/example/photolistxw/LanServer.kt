@@ -31,20 +31,16 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 局域网媒体共享与双向实时互通服务（纯 ServerSocket + SSE，零第三方依赖）：
- * 支持图片/视频浏览、HTTP Range 拖动播放、Canvas 在线修图、共享文本文件在线编辑、
- * 实时消息/剪贴板双向推送、上传去重、回收站、自定义相册、重命名、EXIF、ZIP 下载及 PIN 保护。
+ * 局域网相册共享服务（纯 ServerSocket + SSE，零第三方依赖）：
+ * 支持图片/视频浏览、HTTP Range 拖动播放、Canvas 在线修图、上传去重、回收站、
+ * 自定义相册、重命名、EXIF、ZIP 下载及 PIN 保护。
  */
 class LanServer(
     private val store: PhotoStore,
-    private val fileStore: SharedFileStore,
     private val context: Context,
     initialPin: String? = null,
     private val onPhotosChanged: () -> Unit = {},
-    private val onFilesChanged: () -> Unit = {},
-    private val onChatMessage: (LanChatMessage) -> Unit = {},
     private val onClientsChanged: (Int) -> Unit = {},
-    private val getMessages: () -> List<LanChatMessage> = { emptyList() },
 ) {
 
     @Volatile
@@ -204,15 +200,6 @@ class LanServer(
         }
     }
 
-    fun broadcastChatMessage(msg: LanChatMessage) {
-        val obj = JSONObject()
-            .put("id", msg.id)
-            .put("sender", msg.sender)
-            .put("text", msg.text)
-            .put("timestampMillis", msg.timestampMillis)
-        broadcastEvent("chat", obj.toString())
-    }
-
     private fun acceptLoop(server: ServerSocket) {
         while (isRunning && !server.isClosed) {
             val client = try {
@@ -331,30 +318,6 @@ class LanServer(
 
             method == "POST" && path == "/api/rename" ->
                 handleRename(out, req)
-
-            (method == "GET" || headOnly) && path == "/api/files" ->
-                handleListFiles(out, headOnly)
-
-            (method == "GET" || headOnly) && path == "/api/files/read" ->
-                handleReadFile(out, req, headOnly)
-
-            method == "POST" && path == "/api/files/save" ->
-                handleSaveFile(out, req)
-
-            method == "POST" && path == "/api/files/delete" ->
-                handleDeleteFile(out, req)
-
-            (method == "GET" || headOnly) && path.startsWith("/api/files/download/") ->
-                handleDownloadFile(socket, out, decode(path.removePrefix("/api/files/download/")), headOnly)
-
-            (method == "GET" || headOnly) && path == "/api/chat" ->
-                handleListChat(out, headOnly)
-
-            method == "POST" && path == "/api/chat" ->
-                handlePostChat(out, req)
-
-            method == "POST" && path == "/api/chat/clear" ->
-                handleClearChat(out)
 
             (method == "GET" || headOnly) && path == "/api/photos" ->
                 handleListPhotos(out, headOnly)
@@ -1110,7 +1073,7 @@ class LanServer(
         return map
     }
 
-    // ==================== SSE 实时推送、在线编辑与双向消息 ====================
+    // ==================== SSE 实时推送与在线图片编辑 ====================
 
     private fun handleSseStream(socket: Socket, out: OutputStream) {
         socket.soTimeout = 0
@@ -1196,120 +1159,6 @@ class LanServer(
             } catch (_: Exception) {
             }
         }
-    }
-
-    private fun handleListFiles(out: OutputStream, headOnly: Boolean) {
-        val arr = JSONArray()
-        fileStore.listFiles().forEach { f ->
-            arr.put(
-                JSONObject()
-                    .put("name", f.name)
-                    .put("dateMillis", f.dateMillis)
-                    .put("size", f.sizeBytes)
-            )
-        }
-        sendJsonObject(out, 200, JSONObject().put("ok", true).put("files", arr), headOnly)
-    }
-
-    private fun handleReadFile(out: OutputStream, req: HttpRequest, headOnly: Boolean) {
-        val name = req.query["name"] ?: ""
-        val content = fileStore.readText(name)
-        if (content == null) {
-            sendJson(out, 404, ok = false, error = "文件不存在或超过 2MB")
-            return
-        }
-        sendJsonObject(
-            out,
-            200,
-            JSONObject().put("ok", true).put("name", name).put("content", content),
-            headOnly
-        )
-    }
-
-    private fun handleSaveFile(out: OutputStream, req: HttpRequest) {
-        val body = readJsonBody(req) ?: run {
-            sendJson(out, 400, ok = false, error = "请求参数无效")
-            return
-        }
-        val name = body.optString("name")
-        val content = body.optString("content", "")
-        val saved = fileStore.writeText(name, content)
-        if (saved == null) {
-            sendJson(out, 400, ok = false, error = "文件名无效或内容超过 2MB")
-            return
-        }
-        try {
-            onFilesChanged()
-        } catch (_: Exception) {
-        }
-        broadcastEvent("files", JSONObject().put("name", saved).toString())
-        sendJsonObject(out, 200, JSONObject().put("ok", true).put("name", saved))
-    }
-
-    private fun handleDeleteFile(out: OutputStream, req: HttpRequest) {
-        val name = readJsonBody(req)?.optString("name") ?: req.query["name"] ?: ""
-        if (!fileStore.delete(name)) {
-            sendJson(out, 404, ok = false, error = "文件不存在")
-            return
-        }
-        try {
-            onFilesChanged()
-        } catch (_: Exception) {
-        }
-        broadcastEvent("files", JSONObject().put("deleted", name).toString())
-        sendJsonObject(out, 200, JSONObject().put("ok", true))
-    }
-
-    private fun handleDownloadFile(socket: Socket, out: OutputStream, name: String, headOnly: Boolean) {
-        val file = fileStore.getFile(name)
-        if (file == null) {
-            sendText(socket, 404, "Not Found")
-            return
-        }
-        writeHeaders(out, 200, "text/plain; charset=utf-8", file.length(), attachmentName = name, cacheControl = "no-store")
-        if (!headOnly) FileInputStream(file).use { it.copyTo(out, 16 * 1024) }
-        out.flush()
-    }
-
-    private fun handleListChat(out: OutputStream, headOnly: Boolean) {
-        val arr = JSONArray()
-        getMessages().forEach { m ->
-            arr.put(
-                JSONObject()
-                    .put("id", m.id)
-                    .put("sender", m.sender)
-                    .put("text", m.text)
-                    .put("timestampMillis", m.timestampMillis)
-            )
-        }
-        sendJsonObject(out, 200, JSONObject().put("ok", true).put("messages", arr), headOnly)
-    }
-
-    private fun handlePostChat(out: OutputStream, req: HttpRequest) {
-        val text = readJsonBody(req)?.optString("text")?.trim() ?: ""
-        if (text.isEmpty()) {
-            sendJson(out, 400, ok = false, error = "消息不能为空")
-            return
-        }
-        val msg = LanChatMessage(sender = "pc", text = text.take(8000))
-        try {
-            onChatMessage(msg)
-        } catch (_: Exception) {
-        }
-        broadcastChatMessage(msg)
-        sendJsonObject(
-            out,
-            200,
-            JSONObject()
-                .put("ok", true)
-                .put("id", msg.id)
-                .put("timestampMillis", msg.timestampMillis)
-        )
-    }
-
-    private fun handleClearChat(out: OutputStream) {
-        LanShareService.clearMessages()
-        sendJsonObject(out, 200, JSONObject().put("ok", true))
     }
 
     private fun notifyChanged() {
@@ -1577,19 +1426,6 @@ h1{margin:0;font-size:24px}
 .live-pill.off{background:#fcebed;color:#b42334}
 .editor-layout{display:grid;grid-template-columns:220px 1fr;gap:12px;min-height:360px}
 @media (max-width:720px){.editor-layout{grid-template-columns:1fr}}
-.file-list{background:var(--card);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
-.file-item{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;border:1px solid transparent}
-.file-item:hover{background:#f2f4f8}
-.file-item.active{background:#eef1ff;border-color:var(--accent);color:var(--accent);font-weight:600}
-.file-editor{background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
-.file-editor textarea{width:100%;flex:1;min-height:320px;border:1px solid var(--line);border-radius:8px;padding:10px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.5;resize:vertical}
-.chat-box{background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
-.chat-log{min-height:280px;max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:6px;background:#f7f8fb;border-radius:10px}
-.msg{max-width:82%;padding:9px 12px;border-radius:12px;font-size:13px;white-space:pre-wrap;word-break:break-word}
-.msg.pc{align-self:flex-end;background:var(--accent);color:#fff}
-.msg.phone{align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--ink)}
-.msg-meta{font-size:11px;opacity:.7;margin-top:4px;display:flex;gap:8px;align-items:center}
-.msg-meta button{border:0;background:transparent;color:inherit;text-decoration:underline;cursor:pointer;font-size:11px;padding:0}
 .img-ed{position:fixed;inset:0;background:#101218;z-index:110;display:none;flex-direction:column;color:#fff}
 .img-ed.show{display:flex}
 .img-ed-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
@@ -1626,7 +1462,7 @@ h1{margin:0;font-size:24px}
         <label>存入相册：<select id="uploadAlbum"><option value="">默认（不归类）</option></select></label>
         <label><input id="dedupCheck" type="checkbox" checked> 自动跳过重复文件（SHA-256）</label>
       </div>
-      <div class="hint">支持拖拽图片/视频到此区域，或直接 Ctrl+V 粘贴剪贴板图片</div>
+      <div class="hint">支持拖拽图片/视频到此区域，或直接 Ctrl+V 粘贴截图上传</div>
       <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
       <div id="progress" class="progress"></div>
     </div>
@@ -1636,8 +1472,6 @@ h1{margin:0;font-size:24px}
     <button id="tabAll" class="btn active" type="button">全部</button>
     <button id="tabFav" class="btn" type="button">收藏</button>
     <button id="tabVid" class="btn" type="button">视频</button>
-    <button id="tabFiles" class="btn" type="button">文件/笔记</button>
-    <button id="tabChat" class="btn" type="button">双向消息</button>
     <button id="tabTrash" class="btn" type="button">回收站</button>
     <button id="sortBtn" class="btn" type="button">最新优先</button>
     <input id="search" class="search" type="search" placeholder="搜索文件名、相册或日期">
@@ -1902,13 +1736,9 @@ h1{margin:0;font-size:24px}
     elStats.textContent = '共 ' + photos.length + ' 项 · ' + fmtSize(totalBytes) + ' · 收藏 ' + favCount + ' · 视频 ' + vidCount + ' · 回收站 ' + trashCount;
     elZipAll.style.display = (photos.length && tab !== 'trash') ? 'inline-flex' : 'none';
 
-    var elTabFiles = document.getElementById('tabFiles');
-    var elTabChat = document.getElementById('tabChat');
     document.getElementById('tabAll').classList.toggle('active', tab === 'all');
     document.getElementById('tabFav').classList.toggle('active', tab === 'fav');
     document.getElementById('tabVid').classList.toggle('active', tab === 'vid');
-    if (elTabFiles) elTabFiles.classList.toggle('active', tab === 'files');
-    if (elTabChat) elTabChat.classList.toggle('active', tab === 'chat');
     var tbTrash = document.getElementById('tabTrash');
     tbTrash.classList.toggle('active', tab === 'trash');
     tbTrash.textContent = trashCount > 0 ? ('回收站 (' + trashCount + ')') : '回收站';
@@ -1924,8 +1754,6 @@ h1{margin:0;font-size:24px}
       elAlbumsBar.style.display = 'none';
       elBulk.classList.remove('show');
       if (tab === 'trash') renderTrash();
-      else if (tab === 'files') renderFiles();
-      else if (tab === 'chat') renderChat();
       return;
     }
 
@@ -2259,8 +2087,6 @@ h1{margin:0;font-size:24px}
   document.getElementById('tabAll').addEventListener('click', function(){ tab = 'all'; render(); });
   document.getElementById('tabFav').addEventListener('click', function(){ tab = 'fav'; render(); });
   document.getElementById('tabVid').addEventListener('click', function(){ tab = 'vid'; render(); });
-  document.getElementById('tabFiles').addEventListener('click', function(){ tab = 'files'; selectMode = false; selected = {}; loadFiles(); });
-  document.getElementById('tabChat').addEventListener('click', function(){ tab = 'chat'; selectMode = false; selected = {}; loadChat(); });
   document.getElementById('tabTrash').addEventListener('click', function(){ tab = 'trash'; selectMode = false; selected = {}; loadTrash(true); });
   elSortBtn.addEventListener('click', function(){ newestFirst = !newestFirst; render(); });
   elSearch.addEventListener('input', function(){ query = elSearch.value; render(); });
@@ -2360,166 +2186,6 @@ h1{margin:0;font-size:24px}
     else if (e.key === 'Delete'){ if (visible[lbIndex]) trashNames([visible[lbIndex].name]); }
   });
 
-  // ==================== 共享文件/笔记在线编辑 ====================
-  var sharedFiles = [];
-  var activeFileName = '';
-  var activeFileContent = '';
-
-  function loadFiles(){
-    fetch('/api/files', { cache: 'no-store' })
-      .then(function(r){ if (handleUnauthorized(r)) return null; return r.json(); })
-      .then(function(j){
-        if (!j || !j.ok) return;
-        sharedFiles = j.files || [];
-        if (tab === 'files') renderFiles();
-      });
-  }
-  function openSharedFile(name){
-    fetch('/api/files/read?name=' + encodeURIComponent(name), { cache: 'no-store' })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if (!j || !j.ok){ toast(j && j.error ? j.error : '读取失败'); return; }
-        activeFileName = j.name; activeFileContent = j.content || '';
-        renderFiles();
-      });
-  }
-  function renderFiles(){
-    elGridWrap.innerHTML = '';
-    var layout = document.createElement('div'); layout.className = 'editor-layout';
-    var side = document.createElement('div'); side.className = 'file-list';
-    var newBtn = document.createElement('button'); newBtn.type = 'button'; newBtn.className = 'btn primary'; newBtn.textContent = '+ 新建文本文件';
-    newBtn.addEventListener('click', function(){
-      var nm = window.prompt('输入文件名（如 笔记.md 或 备忘.txt）：', '新笔记.txt');
-      if (!nm || !nm.trim()) return;
-      fetch('/api/files/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: nm.trim(), content: '' }) })
-        .then(function(r){ return r.json(); })
-        .then(function(j){
-          if (j && j.ok){ activeFileName = j.name; activeFileContent = ''; loadFiles(); toast('已创建 ' + j.name); }
-          else toast(j && j.error ? j.error : '创建失败');
-        });
-    });
-    side.appendChild(newBtn);
-    sharedFiles.forEach(function(f){
-      var row = document.createElement('div');
-      row.className = 'file-item' + (activeFileName === f.name ? ' active' : '');
-      row.textContent = f.name + ' (' + fmtSize(f.size) + ')';
-      row.addEventListener('click', function(){ openSharedFile(f.name); });
-      side.appendChild(row);
-    });
-    if (!sharedFiles.length){
-      var hint = document.createElement('div'); hint.style.cssText = 'font-size:12px;color:#888;padding:8px';
-      hint.textContent = '暂无共享文件，点击上方按钮新建';
-      side.appendChild(hint);
-    }
-
-    var ed = document.createElement('div'); ed.className = 'file-editor';
-    if (!activeFileName){
-      var emp = document.createElement('div'); emp.style.cssText = 'padding:40px;text-align:center;color:#777;font-size:13px';
-      emp.textContent = '选择左侧文件即可在线编辑手机上的文本文件（Ctrl+S 保存，实时同步到手机）';
-      ed.appendChild(emp);
-    } else {
-      var bar = document.createElement('div');
-      bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap';
-      var title = document.createElement('strong'); title.textContent = activeFileName;
-      var btns = document.createElement('div'); btns.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-      var saveBtn = document.createElement('button'); saveBtn.type = 'button'; saveBtn.className = 'btn primary'; saveBtn.textContent = '保存到手机';
-      var dlA = document.createElement('a'); dlA.className = 'btn'; dlA.href = '/api/files/download/' + encodeURIComponent(activeFileName); dlA.textContent = '下载';
-      var delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn danger'; delBtn.textContent = '删除';
-      btns.appendChild(saveBtn); btns.appendChild(dlA); btns.appendChild(delBtn);
-      bar.appendChild(title); bar.appendChild(btns);
-
-      var ta = document.createElement('textarea');
-      ta.value = activeFileContent;
-      ta.addEventListener('input', function(){ activeFileContent = ta.value; });
-      function doSave(){
-        fetch('/api/files/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: activeFileName, content: ta.value }) })
-          .then(function(r){ return r.json(); })
-          .then(function(j){ if (j && j.ok){ toast('已保存到手机并同步'); loadFiles(); } else toast('保存失败'); });
-      }
-      saveBtn.addEventListener('click', doSave);
-      ta.addEventListener('keydown', function(e){
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); doSave(); }
-      });
-      delBtn.addEventListener('click', function(){
-        if (!confirm('确定删除文件「' + activeFileName + '」吗？')) return;
-        fetch('/api/files/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: activeFileName }) })
-          .then(function(r){ return r.json(); })
-          .then(function(j){ if (j && j.ok){ activeFileName = ''; activeFileContent = ''; loadFiles(); toast('已删除'); } });
-      });
-      ed.appendChild(bar); ed.appendChild(ta);
-    }
-    layout.appendChild(side); layout.appendChild(ed);
-    elGridWrap.appendChild(layout);
-  }
-
-  // ==================== 双向实时消息 / 剪贴板 ====================
-  var chatMsgs = [];
-  var chatDraft = '';
-  function loadChat(){
-    fetch('/api/chat', { cache: 'no-store' })
-      .then(function(r){ if (handleUnauthorized(r)) return null; return r.json(); })
-      .then(function(j){
-        if (!j || !j.ok) return;
-        chatMsgs = j.messages || [];
-        if (tab === 'chat') renderChat();
-      });
-  }
-  function renderChat(){
-    elGridWrap.innerHTML = '';
-    var box = document.createElement('div'); box.className = 'chat-box';
-    var hdr = document.createElement('div');
-    hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#555';
-    var tip = document.createElement('span'); tip.textContent = '实时双向消息 / 剪贴板同步（手机发送会秒推到这里）';
-    var clr = document.createElement('button'); clr.type = 'button'; clr.className = 'btn'; clr.textContent = '清空记录';
-    clr.addEventListener('click', function(){
-      fetch('/api/chat/clear', { method:'POST' }).then(function(){ chatMsgs = []; renderChat(); });
-    });
-    hdr.appendChild(tip); hdr.appendChild(clr);
-
-    var log = document.createElement('div'); log.className = 'chat-log';
-    if (!chatMsgs.length){
-      var emp = document.createElement('div'); emp.style.cssText = 'color:#888;text-align:center;margin:auto;font-size:13px';
-      emp.textContent = '发送文字、链接或代码片段，手机端会实时收到';
-      log.appendChild(emp);
-    } else {
-      chatMsgs.forEach(function(m){
-        var d = document.createElement('div'); d.className = 'msg ' + (m.sender === 'pc' ? 'pc' : 'phone');
-        var body = document.createElement('div'); body.textContent = m.text;
-        var meta = document.createElement('div'); meta.className = 'msg-meta';
-        var who = document.createElement('span'); who.textContent = (m.sender === 'pc' ? '电脑' : '手机') + ' · ' + fmtDate(m.timestampMillis);
-        var cp = document.createElement('button'); cp.type = 'button'; cp.textContent = '复制';
-        cp.addEventListener('click', function(){
-          if (navigator.clipboard) navigator.clipboard.writeText(m.text).then(function(){ toast('已复制'); });
-          else toast('请手动复制');
-        });
-        meta.appendChild(who); meta.appendChild(cp);
-        d.appendChild(body); d.appendChild(meta);
-        log.appendChild(d);
-      });
-    }
-
-    var form = document.createElement('div'); form.style.cssText = 'display:flex;gap:8px';
-    var inp = document.createElement('textarea');
-    inp.rows = 2; inp.placeholder = '输入要发给手机的文字或链接（Ctrl+Enter 发送）';
-    inp.style.cssText = 'flex:1;border:1px solid #e3e5ea;border-radius:10px;padding:8px 10px;font-size:13px;resize:vertical';
-    inp.value = chatDraft;
-    inp.addEventListener('input', function(){ chatDraft = inp.value; });
-    var sendBtn = document.createElement('button'); sendBtn.type = 'button'; sendBtn.className = 'btn primary'; sendBtn.textContent = '发送';
-    function send(){
-      var txt = inp.value.trim(); if (!txt) return;
-      fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: txt }) })
-        .then(function(r){ return r.json(); })
-        .then(function(j){ if (j && j.ok){ chatDraft = ''; inp.value = ''; } else toast('发送失败'); });
-    }
-    sendBtn.addEventListener('click', send);
-    inp.addEventListener('keydown', function(e){ if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send(); });
-    form.appendChild(inp); form.appendChild(sendBtn);
-
-    box.appendChild(hdr); box.appendChild(log); box.appendChild(form);
-    elGridWrap.appendChild(box);
-    log.scrollTop = log.scrollHeight;
-  }
-
   // ==================== 浏览器端 Canvas 在线图片编辑 ====================
   var elImgEd = document.getElementById('imgEd');
   var edCanvas = document.getElementById('edCanvas');
@@ -2601,31 +2267,16 @@ h1{margin:0;font-size:24px}
   });
   document.getElementById('edSaveCopy').addEventListener('click', function(){ saveEdited('copy'); });
 
-  // ==================== SSE 实时双向推送 ====================
+  // ==================== SSE 实时推送 ====================
   var elLivePill = document.getElementById('livePill');
   function connectSse(){
     if (!window.EventSource){ elLivePill.textContent = '○ 浏览器不支持 SSE'; return; }
     var es = new EventSource('/api/events');
     es.addEventListener('connected', function(){
       elLivePill.className = 'live-pill on';
-      elLivePill.textContent = '● 实时双向已连接';
+      elLivePill.textContent = '● 实时同步已连接';
     });
     es.addEventListener('media', function(){ loadAll(true); });
-    es.addEventListener('files', function(){
-      loadFiles();
-      if (tab === 'files') toast('手机端已更新共享文件');
-    });
-    es.addEventListener('chat', function(e){
-      try {
-        var msg = JSON.parse(e.data);
-        if (!chatMsgs.some(function(m){ return m.id === msg.id; })){
-          chatMsgs.push(msg);
-          if (tab === 'chat') renderChat();
-          else if (msg.sender === 'phone') toast('收到手机消息：' + msg.text.slice(0, 30));
-        }
-      } catch (_){}
-    });
-    es.addEventListener('chat_clear', function(){ chatMsgs = []; if (tab === 'chat') renderChat(); });
     es.onerror = function(){
       elLivePill.className = 'live-pill off';
       elLivePill.textContent = '○ 实时连接断开，重连中…';
@@ -2633,7 +2284,6 @@ h1{margin:0;font-size:24px}
   }
 
   loadAll(true);
-  loadChat();
   connectSse();
 })();
 </script>

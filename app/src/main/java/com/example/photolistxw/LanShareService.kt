@@ -28,18 +28,7 @@ object AppStore {
         }
 }
 
-/** 全局共享的 SharedFileStore 单例（纯文本文件/笔记双向在线编辑） */
-object AppFiles {
-    @Volatile
-    private var instance: SharedFileStore? = null
-
-    fun get(context: Context): SharedFileStore =
-        instance ?: synchronized(this) {
-            instance ?: SharedFileStore(context.applicationContext).also { instance = it }
-        }
-}
-
-/** 局域网共享运行状态（同时承载实时双向通信数据） */
+/** 局域网共享运行状态 */
 data class LanShareState(
     val running: Boolean = false,
     val baseUrl: String? = null,
@@ -48,9 +37,6 @@ data class LanShareState(
     val emulator: Boolean = false,
     val onlineClients: Int = 0,
     val changeTick: Long = 0L,
-    val filesTick: Long = 0L,
-    val messages: List<LanChatMessage> = emptyList(),
-    val lastPcMessage: LanChatMessage? = null,
     val error: String? = null,
 ) {
     /** 含访问码的完整 URL（用于二维码和复制链接一键免输入登录） */
@@ -62,9 +48,9 @@ data class LanShareState(
 }
 
 /**
- * 局域网照片共享与双向实时互通前台服务：
- * - 保持 HTTP + SSE 长连接服务在后台存活；
- * - 手机 ↔ 电脑 实时推送相册变更、文件编辑与剪贴板/聊天消息；
+ * 局域网照片共享前台服务：
+ * - 保持 HTTP + SSE 服务在后台存活；
+ * - 网页端上传 / 删除 / 相册变更后实时通知手机端刷新；
  * - 通知栏显示在线设备数并提供「停止共享」按钮。
  */
 class LanShareService : Service() {
@@ -114,32 +100,18 @@ class LanShareService : Service() {
         }
 
         val store = AppStore.get(this)
-        val fileStore = AppFiles.get(this)
         val lan = LanServer(
             store = store,
-            fileStore = fileStore,
             context = applicationContext,
             initialPin = pin,
             onPhotosChanged = {
                 _state.update { it.copy(changeTick = it.changeTick + 1L) }
             },
-            onFilesChanged = {
-                _state.update { it.copy(filesTick = it.filesTick + 1L) }
-            },
-            onChatMessage = { msg ->
-                _state.update { st ->
-                    val updated = (st.messages + msg).takeLast(MAX_MESSAGES)
-                    st.copy(
-                        messages = updated,
-                        lastPcMessage = if (msg.sender == "pc") msg else st.lastPcMessage,
-                    )
-                }
-            },
             onClientsChanged = { count ->
                 _state.update { it.copy(onlineClients = count) }
                 if (_state.value.running) updateNotification(_state.value)
             },
-        ) { _state.value.messages }
+        )
         server = lan
         activeServerRef = WeakReference(lan)
 
@@ -252,7 +224,7 @@ class LanShareService : Service() {
                 "局域网照片共享",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持局域网照片共享与双向实时互通服务在后台运行"
+                description = "保持局域网照片共享服务在后台运行"
             }
             nm.createNotificationChannel(ch)
         }
@@ -261,7 +233,6 @@ class LanShareService : Service() {
     companion object {
         private const val CHANNEL_ID = "lan_share_channel"
         private const val NOTIF_ID = 10086
-        private const val MAX_MESSAGES = 200
         private const val ACTION_START = "com.example.photolistxw.action.START_LAN"
         private const val ACTION_STOP = "com.example.photolistxw.action.STOP_LAN"
         private const val ACTION_UPDATE_PIN = "com.example.photolistxw.action.UPDATE_PIN"
@@ -279,28 +250,6 @@ class LanShareService : Service() {
         /** 手机端变更相册/照片后调用：实时推送 SSE 给所有已连接的电脑浏览器 */
         fun notifyMediaChanged() {
             activeServerRef?.get()?.broadcastEvent("media", "{\"reason\":\"phone\"}")
-        }
-
-        /** 手机端修改共享文本文件后调用：实时推送 SSE 给所有已连接的电脑浏览器 */
-        fun notifyFilesChanged() {
-            _state.update { it.copy(filesTick = it.filesTick + 1L) }
-            activeServerRef?.get()?.broadcastEvent("files", "{\"reason\":\"phone\"}")
-        }
-
-        /** 手机端发送一条消息/剪贴板给所有已连接的电脑浏览器 */
-        fun sendPhoneMessage(text: String) {
-            val clean = text.trim()
-            if (clean.isEmpty()) return
-            val msg = LanChatMessage(sender = "phone", text = clean)
-            _state.update { st ->
-                st.copy(messages = (st.messages + msg).takeLast(MAX_MESSAGES))
-            }
-            activeServerRef?.get()?.broadcastChatMessage(msg)
-        }
-
-        fun clearMessages() {
-            _state.update { it.copy(messages = emptyList(), lastPcMessage = null) }
-            activeServerRef?.get()?.broadcastEvent("chat_clear", "{}")
         }
 
         fun start(context: Context, pin: String?) {

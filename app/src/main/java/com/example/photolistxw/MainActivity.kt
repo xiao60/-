@@ -117,11 +117,10 @@ private const val PERM_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val PERM_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"       // 通知权限（前台服务通知栏）
 
 /**
- * Photo-ListXW 本地相册与局域网双向互通应用模块总览（包 com.example.photolistxw）：
- * - [MainActivity]    Compose UI（照片时间线 / 图集 / 收藏 / 全屏查看器 / 管理与互通弹窗）
+ * Photo-ListXW 本地相册与局域网共享应用模块总览（包 com.example.photolistxw）：
+ * - [MainActivity]    Compose UI（照片时间线 / 图集 / 收藏 / 全屏查看器 / 局域网共享与管理弹窗）
  * - [PhotoStore]      图片与视频存储、LruCache 缩放解码、回收站、SHA-256 去重、自定义相册、重命名、EXIF、系统相册导出
- * - [SharedFileStore] 共享纯文本文件仓库（手机与电脑网页双端在线编辑）
- * - [LanShareService] 前台服务与全局状态流（后台保活、在线设备数、消息/文件变更通知）
+ * - [LanShareService] 前台服务与全局状态流（后台保活、在线设备数、媒体变更推送）
  * - [LanServer]       轻量 HTTP + SSE 服务（Range 视频播放、Canvas 修图、PIN 鉴权、ZIP 流式打包、实时推送）
  * - [QrCode]          纯 Kotlin 二维码生成器（无第三方依赖）
  */
@@ -246,7 +245,6 @@ fun PhotoListXWApp() {
 
     // 弹窗开关
     var showLanDialog by remember { mutableStateOf(false) }
-    var showCommDialog by remember { mutableStateOf(false) }
     var showTrashDialog by remember { mutableStateOf(false) }
     var showDupDialog by remember { mutableStateOf(false) }
     var pinEnabled by rememberSaveable { mutableStateOf(false) }
@@ -254,7 +252,6 @@ fun PhotoListXWApp() {
 
     // 局域网共享前台服务状态
     val lanState by LanShareService.state.collectAsState()
-    val fileStore = remember { AppFiles.get(context) }
 
     fun refreshAll(pushToPc: Boolean = false) {
         photos = store.listPhotos()
@@ -269,15 +266,6 @@ fun PhotoListXWApp() {
     LaunchedEffect(lanState.changeTick) {
         if (lanState.changeTick > 0L) {
             refreshAll(pushToPc = false)
-        }
-    }
-
-    // 收到电脑端实时消息时弹出提示
-    LaunchedEffect(lanState.lastPcMessage?.id) {
-        val msg = lanState.lastPcMessage
-        if (msg != null && !showCommDialog) {
-            val preview = if (msg.text.length > 28) msg.text.take(28) + "…" else msg.text
-            Toast.makeText(context, "收到电脑消息：$preview", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -405,7 +393,6 @@ fun PhotoListXWApp() {
                         onUploadClick = { openPicker() },
                         onPhotosChanged = { refreshAll(pushToPc = true) },
                         onLanShare = { showLanDialog = true },
-                        onOpenComm = { showCommDialog = true },
                         onOpenTrash = {
                             trashItems = store.listTrash()
                             showTrashDialog = true
@@ -502,21 +489,8 @@ fun PhotoListXWApp() {
                 draftPin = LanShareService.generatePin()
                 if (lanState.running && pinEnabled) LanShareService.updatePin(context, draftPin)
             },
-            onOpenComm = {
-                showLanDialog = false
-                showCommDialog = true
-            },
             onToggle = { enable -> toggleLan(enable) },
             onDismiss = { showLanDialog = false }
-        )
-    }
-
-    // 手机 ↔ 电脑 实时互通（消息/剪贴板 + 共享文本文件在线编辑）
-    if (showCommDialog) {
-        LanCommDialog(
-            lanState = lanState,
-            fileStore = fileStore,
-            onDismiss = { showCommDialog = false }
         )
     }
 
@@ -579,7 +553,6 @@ private fun AlbumScreen(
     onUploadClick: () -> Unit,
     onPhotosChanged: () -> Unit,
     onLanShare: () -> Unit,
-    onOpenComm: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenDuplicates: () -> Unit,
 ) {
@@ -629,7 +602,6 @@ private fun AlbumScreen(
                 onUpload = onUploadClick,
                 onSelectMode = { selecting = true; selected = emptySet() },
                 onLanShare = onLanShare,
-                onOpenComm = onOpenComm,
                 onOpenTrash = onOpenTrash,
                 onOpenDuplicates = onOpenDuplicates
             )
@@ -782,7 +754,6 @@ private fun PhotoTopBar(
     onUpload: () -> Unit,
     onSelectMode: () -> Unit,
     onLanShare: () -> Unit,
-    onOpenComm: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenDuplicates: () -> Unit,
 ) {
@@ -817,10 +788,6 @@ private fun PhotoTopBar(
                 DropdownMenuItem(
                     text = { Text("同一 WiFi 访问照片") },
                     onClick = { menuOpen = false; onLanShare() }
-                )
-                DropdownMenuItem(
-                    text = { Text("手机↔电脑互通（消息/文件）") },
-                    onClick = { menuOpen = false; onOpenComm() }
                 )
                 DropdownMenuItem(
                     text = { Text("查重清理（SHA-256）") },
@@ -971,7 +938,6 @@ private fun LanShareDialog(
     draftPin: String,
     onPinToggle: (Boolean) -> Unit,
     onRegeneratePin: () -> Unit,
-    onOpenComm: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1130,14 +1096,11 @@ private fun LanShareDialog(
                         )
                     } else {
                         Text(
-                            text = "当前共 $photoCount 项。电脑浏览器支持图片在线编辑、共享文本文件编辑、实时双向消息/剪贴板同步。",
+                            text = "当前共 $photoCount 项。电脑浏览器可浏览 / 上传下载照片与视频、在线修图、管理回收站和相册。",
                             fontSize = 12.sp
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = onOpenComm) {
-                        Text("打开双向消息与共享文件 →")
-                    }
                     Text(
                         text = "提示：切到后台后服务仍会保持运行，可在通知栏随时点击「停止共享」。",
                         fontSize = 11.sp,
@@ -1145,7 +1108,7 @@ private fun LanShareDialog(
                     )
                 } else {
                     Text(
-                        text = "开启后将在后台前台服务中运行：支持二维码扫码、口令保护、图片在线编辑、文本文件在线编辑与实时双向消息同步（当前 $photoCount 项）。",
+                        text = "开启后将在后台前台服务中运行：支持同一 WiFi 下的浏览器访问、二维码扫码、访问口令保护、照片/视频浏览上传与在线编辑（当前 $photoCount 项）。",
                         fontSize = 12.sp
                     )
                 }
@@ -2493,241 +2456,6 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
     bytes < 1024L * 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
     else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-}
-
-/** 手机 ↔ 电脑 双向实时互通弹窗（消息/剪贴板 + 共享文本文件在线编辑） */
-@Composable
-private fun LanCommDialog(
-    lanState: LanShareState,
-    fileStore: SharedFileStore,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = 消息/剪贴板, 1 = 共享文件
-    var msgInput by remember { mutableStateOf("") }
-
-    var files by remember(lanState.filesTick) { mutableStateOf(fileStore.listFiles()) }
-    var editingName by remember { mutableStateOf<String?>(null) }
-    var editingContent by remember { mutableStateOf("") }
-    var newFileName by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
-
-    LaunchedEffect(lanState.filesTick, editingName) {
-        val cur = editingName
-        if (cur != null) {
-            fileStore.readText(cur)?.let { editingContent = it }
-        }
-    }
-
-    AlertDialog(
-        shape = PhotoListXWDialogShape,
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("手机 ↔ 电脑实时互通")
-                Text(
-                    text = if (lanState.running) "在线设备：${lanState.onlineClients} 台" else "提示：开启局域网共享后可与电脑实时互推",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { activeTab = 0 }) {
-                        Text(if (activeTab == 0) "● 消息/剪贴板" else "消息/剪贴板")
-                    }
-                    TextButton(onClick = { files = fileStore.listFiles(); activeTab = 1 }) {
-                        Text(if (activeTab == 1) "● 共享文件" else "共享文件")
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-
-                if (activeTab == 0) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 140.dp, max = 260.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (lanState.messages.isEmpty()) {
-                            item {
-                                Text(
-                                    "发送文字、链接或剪贴板内容，电脑浏览器会立即收到。",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            items(lanState.messages, key = { it.id }) { m ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (m.sender == "phone") MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surface
-                                        )
-                                        .clickable {
-                                            copyToClipboard(context, m.text, "已复制消息内容")
-                                        }
-                                        .padding(8.dp)
-                                ) {
-                                    Text(m.text, fontSize = 13.sp)
-                                    Text(
-                                        "${if (m.sender == "phone") "手机" else "电脑"} · ${formatPhotoTime(m.timestampMillis)}（点按复制）",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = msgInput,
-                        onValueChange = { msgInput = it },
-                        placeholder = { Text("输入发给电脑的内容…") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TextButton(onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                            if (!clip.isNullOrBlank()) {
-                                LanShareService.sendPhoneMessage(clip)
-                                Toast.makeText(context, "已将剪贴板发送给电脑", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("发送剪贴板") }
-                        Button(onClick = {
-                            if (msgInput.isNotBlank()) {
-                                LanShareService.sendPhoneMessage(msgInput)
-                                msgInput = ""
-                            }
-                        }) { Text("发送") }
-                    }
-                } else {
-                    val current = editingName
-                    if (current == null) {
-                        TextButton(onClick = { newFileName = ""; showCreate = true }) {
-                            Text("+ 新建文本文件")
-                        }
-                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                            if (files.isEmpty()) {
-                                item {
-                                    Text("暂无共享文件", fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-                                }
-                            } else {
-                                items(files, key = { it.name }) { f ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                editingName = f.name
-                                                editingContent = fileStore.readText(f.name) ?: ""
-                                            }
-                                            .padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(f.name, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                            Text(formatBytes(f.sizeBytes), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        TextButton(onClick = {
-                                            if (fileStore.delete(f.name)) {
-                                                files = fileStore.listFiles()
-                                                LanShareService.notifyFilesChanged()
-                                            }
-                                        }) {
-                                            Text("删除", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Text("正在编辑：$current", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = editingContent,
-                            onValueChange = { editingContent = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 160.dp, max = 260.dp),
-                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            TextButton(onClick = { editingName = null }) { Text("← 返回列表") }
-                            Button(onClick = {
-                                if (fileStore.writeText(current, editingContent) != null) {
-                                    LanShareService.notifyFilesChanged()
-                                    files = fileStore.listFiles()
-                                    Toast.makeText(context, "已保存并同步到电脑", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
-                                }
-                            }) { Text("保存同步") }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (activeTab == 0 && lanState.messages.isNotEmpty()) {
-                TextButton(onClick = { LanShareService.clearMessages() }) { Text("清空消息") }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-    )
-
-    if (showCreate) {
-        AlertDialog(
-            shape = PhotoListXWDialogShape,
-            onDismissRequest = { showCreate = false },
-            title = { Text("新建共享文本文件") },
-            text = {
-                OutlinedTextField(
-                    value = newFileName,
-                    onValueChange = { newFileName = it },
-                    label = { Text("文件名（如 笔记.md）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val created = fileStore.writeText(newFileName, "")
-                    if (created != null) {
-                        showCreate = false
-                        files = fileStore.listFiles()
-                        editingName = created
-                        editingContent = ""
-                        LanShareService.notifyFilesChanged()
-                    } else {
-                        Toast.makeText(context, "文件名无效", Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text("创建") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreate = false }) { Text("取消") }
-            }
-        )
-    }
 }
 
 // ==================== 时间线分组 & 搜索 工具函数 ====================
