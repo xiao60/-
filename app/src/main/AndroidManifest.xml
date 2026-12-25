@@ -6,7 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 读取当前 WiFi 网络状态，用于在开启 VPN 时把局域网 socket 绑回 WiFi -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Android 16 (API 36) 起访问局域网（本机开服务让局域网设备访问）需要「本地网络」权限，运行时申请 -->
+    <!-- Android 17 (API 37) 起访问局域网需要「本地网络」权限，运行时按系统版本申请；
+         Android 16 (API 36) 及以下不需要此权限，代码中已按 SDK 版本跳过 -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 局域网共享前台服务与常驻通知：使用 specialUse 类型，避免 Android 15+ 对 dataSync
          类型前台服务施加的 6 小时运行上限，保证长时间共享不被系统强制中断 -->

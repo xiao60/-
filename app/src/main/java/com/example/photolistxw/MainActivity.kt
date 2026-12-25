@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.MediaController
 import android.widget.Toast
@@ -332,7 +333,9 @@ fun PhotoListXWApp() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            if (context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
                 runCatching { notifPermLauncher.launch(PERM_NOTIFICATIONS) }.onFailure { startLanService() }
             } else {
                 startLanService()
@@ -345,11 +348,16 @@ fun PhotoListXWApp() {
     fun toggleLan(enable: Boolean) {
         if (enable) {
             if (lanState.running) return
-            if (context.checkSelfPermission(PERM_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            // ACCESS_LOCAL_NETWORK 仅 Android 17 (API 37) 起存在；Android 16 及以下不需要也不应该申请该权限
+            if (Build.VERSION.SDK_INT >= 37 &&
+                context.checkSelfPermission(PERM_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+            ) {
                 runCatching { lanPermLauncher.launch(PERM_LOCAL_NETWORK) }.onFailure { startLanService() }
                 return
             }
-            if (context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
                 runCatching { notifPermLauncher.launch(PERM_NOTIFICATIONS) }.onFailure { startLanService() }
                 return
             }

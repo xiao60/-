@@ -249,11 +249,16 @@ class LanShareService : Service() {
     }
 
     private fun startAsForeground(notification: Notification) {
-        startForeground(
-            NOTIF_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        )
+        // Android 14 (API 34) 起支持并需要 specialUse 前台服务类型；Android 10~13 使用两参重载
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
     }
 
     private fun updateNotification(st: LanShareState) {

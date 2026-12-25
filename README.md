@@ -4,7 +4,7 @@
 
 - **应用名**：Photo-ListXW
 - **包名 / applicationId**：`com.example.photolistxw`
-- **技术栈**：Kotlin 2.2 + Jetpack Compose（Material 3）+ 纯 `ServerSocket` 手写 HTTP/SSE 服务（零第三方网络库），`minSdk = 37`，`targetSdk = 37`
+- **技术栈**：Kotlin 2.2 + Jetpack Compose（Material 3）+ 纯 `ServerSocket` 手写 HTTP/SSE 服务（零第三方网络库），`minSdk = 29`（Android 10），`targetSdk = 36`（Android 16），`compileSdk = 36`，同时兼容 Android 17 (API 37)
 - **无需任何存储权限**：导入使用系统照片选择器，导出使用 MediaStore
 
 > 主要实现同一局域网相册上传共享的功能。
@@ -122,7 +122,7 @@ app/src/main/java/com/example/photolistxw/
 | 权限 | 用途 |
 | --- | --- |
 | `INTERNET`、`ACCESS_NETWORK_STATE` | 局域网监听与 Wi-Fi 探测 |
-| `ACCESS_LOCAL_NETWORK` | Android 16+ 访问/开放本地网络（运行时申请） |
+| `ACCESS_LOCAL_NETWORK` | Android 17 (API 37)+ 访问/开放本地网络（运行时按系统版本申请；Android 16 及以下无需此权限） |
 | `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE` | 局域网共享前台服务常驻 |
 | `POST_NOTIFICATIONS` | 前台服务常驻通知（Android 13+ 运行时申请） |
 
@@ -132,8 +132,8 @@ app/src/main/java/com/example/photolistxw/
 
 ## 构建与运行
 
-1. 使用 Android Studio（支持 AGP 9.5 / Android SDK 37）打开项目，等待 Gradle Sync 完成。
-2. 连接 Android 17（API 37）设备或模拟器，点击 Run。
+1. 使用 Android Studio（支持 AGP 9.5 / Android SDK 36+）打开项目，等待 Gradle Sync 完成。
+2. 连接 Android 10 ~ Android 17 设备或模拟器（已实测 Android 16 / API 36 与 Android 17 / API 37），点击 Run。
 3. 命令行构建（仓库已包含 Gradle Wrapper）：
 
 ```bash
@@ -175,3 +175,9 @@ gradlew.bat assembleDebug
 
 ### v1.2
 - 局域网访问地址改为实时检测：`LanShareService` 新增网络监测线程，动态刷新 `baseUrl`（弹窗地址、二维码、通知栏同步更新）；`getLocalIpAddress()` 优先识别 wlan / ap / eth 等局域网网卡并跳过 VPN、蜂窝等虚拟网卡
+
+### v1.3
+- **兼容 Android 16（API 36）**：`compileSdk` / `targetSdk` 调整为 36，`minSdk` 降至 29（覆盖 Android 10 ~ Android 17）
+- `ACCESS_LOCAL_NETWORK` 运行时权限仅 Android 17 (API 37)+ 申请；Android 16 及以下跳过该权限检查，避免无法开启共享
+- `POST_NOTIFICATIONS` 权限按 Android 13+ 判断；`startForeground()` 在 Android 14+ 使用 `specialUse` 类型，Android 10~13 回退两参重载
+- 在 Android 16（API 36）模拟器实测：安装启动、照片页渲染、开启共享（前台服务 `specialUse` + 常驻通知）、网页与 `/api/photos` 访问均正常；Android 17 模拟器回归通过
