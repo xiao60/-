@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.widget.MediaController
 import android.widget.Toast
@@ -110,6 +109,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 private const val THUMB_SIZE = 400      // 网格缩略图解码尺寸（像素）
 private const val FULL_SIZE = 2048      // 大图查看解码尺寸（像素）
@@ -223,7 +223,7 @@ private fun PhotoListXWBottomBar(
 /** 查看大图时需要的数据：当前图片列表 + 起始下标 */
 private data class ViewerState(val names: List<String>, val index: Int)
 
-/** 时间线分组：一个分组可以是单天（今天 / 昨天 / 12月24日），也可以是连续多天（2026年12月23日至25日） */
+/** 时间线分组：一个分组可以是单天（今天 / 昨天 / 12月24日），也可以跨连续多天（2026年12月23日至25日） */
 private data class PhotoGroup(val title: String, val photos: List<PhotoItem>)
 
 @Composable
@@ -332,9 +332,7 @@ fun PhotoListXWApp() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 runCatching { notifPermLauncher.launch(PERM_NOTIFICATIONS) }.onFailure { startLanService() }
             } else {
                 startLanService()
@@ -351,9 +349,7 @@ fun PhotoListXWApp() {
                 runCatching { lanPermLauncher.launch(PERM_LOCAL_NETWORK) }.onFailure { startLanService() }
                 return
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (context.checkSelfPermission(PERM_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 runCatching { notifPermLauncher.launch(PERM_NOTIFICATIONS) }.onFailure { startLanService() }
                 return
             }
@@ -1603,10 +1599,7 @@ private fun FavoriteScreen(
     val names = remember(sorted) { sorted.map { it.name } }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = "收藏",
-            subtitle = "共 ${sorted.size} 张 · 查看大图时点「收藏」加入这里"
-        )
+        ScreenHeader(subtitle = "共 ${sorted.size} 张 · 查看大图时点「收藏」加入这里")
         if (sorted.isEmpty()) {
             EmptyHint(
                 title = "还没有收藏的图片",
@@ -1635,14 +1628,14 @@ private fun FavoriteScreen(
 // ==================== 通用组件 ====================
 
 @Composable
-private fun ScreenHeader(title: String, subtitle: String) {
+private fun ScreenHeader(subtitle: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
     ) {
         Text(
-            text = title,
+            text = "收藏",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
@@ -1770,7 +1763,7 @@ private fun PhotoCell(
     onLongClick: () -> Unit,
 ) {
     val fileStamp = remember(name, store.photoDate(name)) { store.photoDate(name) }
-    val bitmap by produceState<ImageBitmap?>(
+    val bitmap by produceState(
         initialValue = store.getCached(name, THUMB_SIZE)?.asImageBitmap(),
         key1 = name,
         key2 = fileStamp
@@ -2075,7 +2068,7 @@ private fun FullMedia(store: PhotoStore, name: String, isActive: Boolean) {
 private fun FullPhoto(store: PhotoStore, name: String) {
     val fileStamp = remember(name, store.photoDate(name)) { store.photoDate(name) }
     key(name, fileStamp) {
-        val bitmap by produceState<ImageBitmap?>(
+        val bitmap by produceState(
             initialValue = store.getCached(name, FULL_SIZE)?.asImageBitmap(),
             key1 = name,
             key2 = fileStamp
@@ -2448,14 +2441,14 @@ private fun formatDuration(ms: Long): String {
     val totalSec = (ms / 1000).coerceAtLeast(0)
     val min = totalSec / 60
     val sec = totalSec % 60
-    return "$min:${String.format("%02d", sec)}"
+    return "$min:${String.format(Locale.ROOT, "%02d", sec)}"
 }
 
 private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-    bytes < 1024L * 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes < 1024 * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
 // ==================== 时间线分组 & 搜索 工具函数 ====================
@@ -2484,20 +2477,21 @@ private fun buildPhotoGroups(itemsDesc: List<PhotoItem>): List<PhotoGroup> {
 /** 今天 / 昨天 / 12月24日 / 2026年12月23日 / 2026年12月23日至25日 */
 private fun dateSectionTitle(latest: LocalDate, earliest: LocalDate): String {
     val today = LocalDate.now()
+    val latestYear = latest.year
     if (latest == earliest) {
-        return when (latest) {
-            today -> "今天"
-            today.minusDays(1) -> "昨天"
-            else -> if (latest.year == today.year) "${latest.monthValue}月${latest.dayOfMonth}日"
-            else "${latest.year}年${latest.monthValue}月${latest.dayOfMonth}日"
+        return when {
+            latest == today -> "今天"
+            latest == today.minusDays(1) -> "昨天"
+            latestYear == today.year -> "${latest.monthValue}月${latest.dayOfMonth}日"
+            else -> "${latest.year}年${latest.monthValue}月${latest.dayOfMonth}日"
         }
     }
-    return when {
-        latest.year == earliest.year && latest.monthValue == earliest.monthValue ->
-            "${latest.year}年${latest.monthValue}月${earliest.dayOfMonth}日至${latest.dayOfMonth}日"
-
-        latest.year == earliest.year ->
-            "${latest.year}年${latest.monthValue}月${earliest.dayOfMonth}日至${latest.monthValue}月${latest.dayOfMonth}日"
+    return when (latestYear) {
+        earliest.year ->
+            if (latest.monthValue == earliest.monthValue)
+                "${latest.year}年${latest.monthValue}月${earliest.dayOfMonth}日至${latest.dayOfMonth}日"
+            else
+                "${latest.year}年${latest.monthValue}月${earliest.dayOfMonth}日至${latest.monthValue}月${latest.dayOfMonth}日"
 
         else ->
             "${latest.year}年${latest.monthValue}月${latest.dayOfMonth}日至${earliest.year}年${earliest.monthValue}月${earliest.dayOfMonth}日"
@@ -2515,10 +2509,11 @@ private fun formatPhotoTime(millis: Long): String {
         else -> if (date.year == today.year) "${date.monthValue}月${date.dayOfMonth}日"
         else "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
     }
-    return "$dayText ${String.format("%02d:%02d", zdt.hour, zdt.minute)}"
+    return "$dayText ${String.format(Locale.ROOT, "%02d:%02d", zdt.hour, zdt.minute)}"
 }
 
 /** 将文本写入系统剪贴板并弹出简短提示 */
+@Suppress("UsePropertyAccessSyntax")  // getPrimaryClip 可空而 setPrimaryClip 非空，无法合成属性写法
 private fun copyToClipboard(context: Context, text: String, toastMessage: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     cm?.setPrimaryClip(ClipData.newPlainText("Photo-ListXW", text))
@@ -2532,9 +2527,9 @@ private fun matchesQuery(item: PhotoItem, isFavorite: Boolean, q: String): Boole
     val today = LocalDate.now()
     val text = buildString {
         append("${d.year}年${d.monthValue}月${d.dayOfMonth}日 ")
-        append(String.format("%04d-%02d-%02d ", d.year, d.monthValue, d.dayOfMonth))
+        append(String.format(Locale.ROOT, "%04d-%02d-%02d ", d.year, d.monthValue, d.dayOfMonth))
         append("${d.monthValue}月${d.dayOfMonth}日 ${d.monthValue}-${d.dayOfMonth} ")
-        append("${d.year}${String.format("%02d%02d", d.monthValue, d.dayOfMonth)} ")
+        append("${d.year}${String.format(Locale.ROOT, "%02d%02d", d.monthValue, d.dayOfMonth)} ")
         if (d == today) append("今天 ")
         if (d == today.minusDays(1)) append("昨天 ")
         if (isFavorite) append("收藏 已收藏 ")
