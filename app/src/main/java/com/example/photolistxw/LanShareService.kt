@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.lang.ref.WeakReference
+import java.net.Inet4Address
 import java.security.SecureRandom
 
 /** 全局共享的 PhotoStore 单例，确保 UI 与前台服务共用同一个缓存与锁 */
@@ -56,6 +60,11 @@ data class LanShareState(
 class LanShareService : Service() {
 
     private var server: LanServer? = null
+
+    /** 局域网地址实时监测线程开关：Wi-Fi 断开 / 切换 / 重新分配 IP 后自动刷新访问地址 */
+    @Volatile
+    private var networkWatcherRunning = false
+    private val networkWatchGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -120,8 +129,7 @@ class LanShareService : Service() {
                 val port = lan.start()
                 if (port > 0) {
                     val emu = isEmulatorDevice()
-                    val baseUrl = if (emu) "http://127.0.0.1:$port/"
-                    else "http://${getLocalIpAddress() ?: "127.0.0.1"}:$port/"
+                    val baseUrl = currentBaseUrl(emu, port)
                     val newState = _state.value.copy(
                         running = true,
                         baseUrl = baseUrl,
@@ -133,6 +141,7 @@ class LanShareService : Service() {
                     )
                     _state.value = newState
                     updateNotification(newState)
+                    startNetworkWatcher(emu, port)
                 } else {
                     activeServerRef = null
                     _state.value = _state.value.copy(
@@ -148,6 +157,8 @@ class LanShareService : Service() {
     }
 
     private fun stopSharing() {
+        networkWatcherRunning = false
+        networkWatchGeneration.incrementAndGet()
         val s = server
         server = null
         activeServerRef = null
@@ -157,6 +168,79 @@ class LanShareService : Service() {
         _state.update {
             it.copy(running = false, baseUrl = null, port = 0, onlineClients = 0)
         }
+    }
+
+    /**
+     * 实时检测当前局域网访问地址：
+     * - 每 1.5 秒重新读取 Wi-Fi 网卡的 IPv4 地址（不再使用启动时写死的值）；
+     * - IP 变化（切换 Wi-Fi、热点、DHCP 重新分配）后立即刷新 StateFlow，二维码、弹窗地址与通知栏随之更新；
+     * - Wi-Fi 断开时 baseUrl 置空，界面提示「未获取到局域网 IP」，重新连上后自动恢复。
+     */
+    private fun startNetworkWatcher(emulator: Boolean, port: Int) {
+        if (networkWatcherRunning) return
+        networkWatcherRunning = true
+        val generation = networkWatchGeneration.incrementAndGet()
+        Thread(
+            {
+                while (networkWatcherRunning && networkWatchGeneration.get() == generation) {
+                    try {
+                        val running = _state.value.running
+                        if (running) {
+                            val latestUrl = currentBaseUrl(emulator, port)
+                            val current = _state.value
+                            if (current.baseUrl != latestUrl) {
+                                _state.update { it.copy(baseUrl = latestUrl) }
+                                updateNotification(_state.value)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        Thread.sleep(1500)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            },
+            "LanNetworkWatcher",
+        ).apply { isDaemon = true }.start()
+    }
+
+    /** 计算当前可用的访问地址：模拟器固定 127.0.0.1，真机实时读取 Wi-Fi 网卡 IPv4，无网络时返回 null */
+    private fun currentBaseUrl(emulator: Boolean, port: Int): String? {
+        if (emulator) return "http://127.0.0.1:$port/"
+        val ip = currentLanIp() ?: return null
+        return "http://$ip:$port/"
+    }
+
+    /** 优先从当前 Wi-Fi 网络的 LinkProperties 取 IPv4，取不到再回退到网卡遍历 */
+    private fun currentLanIp(): String? {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null) {
+            try {
+                val candidates = ArrayList<Network>()
+                cm.activeNetwork?.let { candidates.add(it) }
+                @Suppress("DEPRECATION")
+                candidates.addAll(cm.allNetworks)
+                for (n in candidates) {
+                    val caps = cm.getNetworkCapabilities(n) ?: continue
+                    if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    ) continue
+                    val lp = cm.getLinkProperties(n) ?: continue
+                    for (la in lp.linkAddresses) {
+                        val addr = la.address
+                        if (addr is Inet4Address && !addr.isLoopbackAddress &&
+                            !addr.isLinkLocalAddress && addr.isSiteLocalAddress
+                        ) {
+                            return addr.hostAddress
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return getLocalIpAddress()
     }
 
     override fun onDestroy() {

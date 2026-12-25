@@ -2303,21 +2303,40 @@ h1{margin:0;font-size:24px}
     }
 }
 
-/** 获取本机在局域网里的 IPv4 地址（Wi-Fi / 热点通常返回 192.168.x.x），拿不到返回 null */
+/**
+ * 获取本机当前在局域网里的 IPv4 地址（Wi-Fi / 热点通常返回 192.168.x.x），拿不到返回 null。
+ * 每次调用都实时遍历网卡，并优先选择 wlan / ap / eth 等局域网网卡，跳过 VPN(tun)、蜂窝(rmnet/ccmni) 等虚拟网卡。
+ */
 fun getLocalIpAddress(): String? {
     try {
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-        var fallback: String? = null
+        var best: String? = null
+        var bestScore = -1
         for (ni in interfaces) {
             if (!ni.isUp || ni.isLoopback) continue
+            val name = ni.name.lowercase()
+            // 排除 VPN / 蜂窝 / 热点直连(p2p) 等非局域网网卡，避免把 10.x 隧道地址或 192.168.49.x 当成访问地址
+            if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("rmnet") ||
+                name.startsWith("ccmni") || name.startsWith("p2p") || name.startsWith("dummy") ||
+                name.startsWith("v4-") || name.contains("clat") || name.startsWith("wg")
+            ) continue
+            val score = when {
+                name.startsWith("wlan") || name.startsWith("wifi") -> 3
+                name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap") -> 2
+                name.startsWith("eth") || name.startsWith("en") -> 1
+                else -> 0
+            }
             for (addr in ni.inetAddresses) {
-                if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                    if (addr.isSiteLocalAddress) return addr.hostAddress
-                    if (fallback == null) fallback = addr.hostAddress
+                if (addr !is Inet4Address) continue
+                if (addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isMulticastAddress) continue
+                if (!addr.isSiteLocalAddress && score == 0) continue
+                if (score > bestScore) {
+                    best = addr.hostAddress
+                    bestScore = score
                 }
             }
         }
-        return fallback
+        return best
     } catch (_: Exception) {
         return null
     }
